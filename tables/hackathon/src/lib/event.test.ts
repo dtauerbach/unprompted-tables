@@ -15,6 +15,7 @@ import {
   SUBMISSIONS_PER_TEAM,
   start,
 } from "./event";
+import { RUBRIC } from "./rubric";
 import { type Settings, settingsSchema } from "./settings";
 
 const SETTINGS: Settings = settingsSchema.parse({
@@ -127,6 +128,85 @@ describe("phases", () => {
 });
 
 describe("machine checks", () => {
+  it("retains distinct checks for one entry and pins their rubric version through replay", () => {
+    let s = ok(withTeam(), {
+      type: "submit",
+      by: "ann",
+      at: BUILDING,
+      title: "Entry",
+      pins: [PIN],
+    });
+    const team = s.teams.get(1);
+    const entry = team && entryInForce(team);
+    if (!entry) throw new Error("missing entry");
+    const check = {
+      type: "check",
+      by: SETTINGS.host,
+      at: DEADLINE,
+      team: 1,
+      digest: entry.receipt.digest,
+    } as const;
+    s = ok(s, { ...check, checker: "ci", result: "pass" });
+    s = ok(s, { ...check, checker: "docs", result: "unavailable" });
+    const checks = [...s.checks.values()];
+    expect(checks).toHaveLength(2);
+    expect(checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          checker: "ci",
+          result: "pass",
+          rubric_version: RUBRIC.version,
+        }),
+        expect.objectContaining({
+          checker: "docs",
+          result: "unavailable",
+          rubric_version: RUBRIC.version,
+        }),
+      ]),
+    );
+    expect(
+      replay(SETTINGS, JSON.parse(JSON.stringify(s.events))).checks,
+    ).toEqual(s.checks);
+    expect(s.events.at(-1)?.rubric_version).toBe(RUBRIC.version);
+    expect(
+      apply(s, {
+        ...check,
+        checker: "ci",
+        result: "pass",
+        rubric_version: "caller-supplied",
+      }),
+    ).toMatchObject({ ok: false, code: "invalid" });
+
+    const events = s.events.map((e) =>
+      e.type === "check" && e.checker === "ci"
+        ? { ...e, rubric_version: "m29-v1" }
+        : e,
+    );
+    const rebuilt = replay(SETTINGS, events);
+    expect([...rebuilt.checks.values()].map((c) => c.rubric_version)).toEqual([
+      "m29-v1",
+      RUBRIC.version,
+    ]);
+    const next = ok(rebuilt, { ...check, checker: "ci", result: "timeout" });
+    expect([...next.checks.values()].map((c) => c.rubric_version)).toEqual([
+      "m29-v1",
+      RUBRIC.version,
+      RUBRIC.version,
+    ]);
+    const legacy = replay(
+      SETTINGS,
+      events.map((e) => {
+        if (e.type !== "check") return e;
+        const { rubric_version: _version, ...rest } = e;
+        return rest;
+      }),
+    );
+    expect([...legacy.checks.values()].map((c) => c.rubric_version)).toEqual([
+      null,
+      null,
+    ]);
+  });
+
   it("bounds check history independently of the host's ordinary event allowance", () => {
     const teamState = ok(withTeam(), {
       type: "submit",

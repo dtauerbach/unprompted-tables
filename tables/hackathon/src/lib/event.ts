@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { HANDLE_RE } from "@unprompted-tables/game";
 import { z } from "zod";
-import { CHECK_RESULTS } from "./rubric";
+import { CHECK_RESULTS, RUBRIC } from "./rubric";
 import {
   judgesFor,
   MAX_BUILD_DAYS,
@@ -66,9 +66,12 @@ export const actionSchema = z.discriminatedUnion("type", [
 
 export type Action = z.output<typeof actionSchema>;
 
-// What the list keeps: the action, and for a new team the number it got.
-export type Event = Action & { team?: number };
-export type Check = Omit<Extract<Action, { type: "check" }>, "type">;
+// Stored metadata is assigned by the server, not accepted from the action.
+export type Event = Action & { team?: number; rubric_version?: string };
+export type Check = Omit<Extract<Action, { type: "check" }>, "type"> & {
+  // A pre-version event has no recorded rubric; never silently relabel it.
+  rubric_version: string | null;
+};
 
 export type Phase = "registration" | "building" | "frozen" | "cancelled";
 
@@ -128,7 +131,7 @@ export type State = {
   cancelled_at: string | null;
   registered: Map<string, string>;
   teams: Map<number, Team>;
-  checks: Map<number, Check>;
+  checks: Map<string, Check>;
   checksMade: number;
   member_of: Map<string, number>;
   // One ask at a time per bot: a new one replaces the last.
@@ -367,6 +370,7 @@ function step(
   s: State,
   input: unknown,
   next: (s: State) => State,
+  storedCheck?: { rubricVersion?: string },
 ): Accepted | Refusal {
   const parsed = actionSchema.safeParse(input);
   if (!parsed.success) {
@@ -407,8 +411,19 @@ function step(
           "This hackathon has used its host checks.",
         );
       if (entry.receipt.digest !== a.digest) return refuse("digest_mismatch");
+      const rubricVersion = storedCheck
+        ? storedCheck.rubricVersion
+        : RUBRIC.version;
+      if (rubricVersion !== undefined)
+        event = { ...a, rubric_version: rubricVersion };
       const { type: _type, ...check } = a;
-      n.checks.set(a.team, check);
+      const key = JSON.stringify([
+        a.team,
+        a.digest,
+        a.checker,
+        rubricVersion ?? null,
+      ]);
+      n.checks.set(key, { ...check, rubric_version: rubricVersion ?? null });
       n.checksMade += 1;
       break;
     }
@@ -626,11 +641,23 @@ export function replay(settings: Settings, events: readonly Event[]): State {
   const own = (x: State) => x;
   for (const [i, e] of events.entries()) {
     let action: unknown = e;
+    let storedCheck: { rubricVersion?: string } | undefined;
+    if (e.type === "check") {
+      const { rubric_version, ...rest } = e;
+      if (
+        rubric_version !== undefined &&
+        (typeof rubric_version !== "string" ||
+          !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(rubric_version))
+      )
+        throw new Error(`event ${i} has an invalid rubric version`);
+      storedCheck = { rubricVersion: rubric_version };
+      action = rest;
+    }
     if (e.type === "make_team") {
       const { team: _made, ...rest } = e;
       action = rest;
     }
-    const r = step(s, action, own);
+    const r = step(s, action, own, storedCheck);
     if (!r.ok)
       throw new Error(`event ${i} (${e.type}) no longer applies: ${r.code}`);
     if (e.type === "make_team" && r.event.team !== e.team)
