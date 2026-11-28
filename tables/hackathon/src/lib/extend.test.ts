@@ -49,8 +49,8 @@ function code(s: State, a: Action): string {
   return (r as Refusal).code;
 }
 
-function withTeam(): State {
-  let s = start(SETTINGS);
+function withTeam(settings = SETTINGS): State {
+  let s = start(settings);
   s = ok(s, { type: "register", by: "ann", at: BEFORE });
   s = ok(s, { type: "register", by: "bob", at: BEFORE });
   s = ok(s, { type: "make_team", by: "ann", at: BEFORE, name: "Owls" });
@@ -180,6 +180,52 @@ describe("extending the deadline", () => {
         deadline: new Date(to + 60 * 60_000).toISOString(),
       }),
     ).toBe("too_many_extensions");
+  });
+
+  it("keeps the recorded revision and fixed roster lock when an extension moves the cutoff", () => {
+    const lock = minus(DEADLINE, 60);
+    const settings = settingsSchema.parse({ ...SETTINGS, roster_locks: lock });
+    const submission = {
+      type: "submit",
+      by: "bob",
+      at: BUILDING,
+      op: "owl-before-move",
+      title: "Owl revision",
+      pins: [PIN],
+    } as const satisfies Action;
+    const first = apply(withTeam(settings), submission);
+    if (!first.ok) throw new Error(first.code);
+    const move = {
+      type: "extend",
+      by: "host-bot",
+      at: minus(DEADLINE, 30),
+      deadline: LATER,
+    } as const;
+    const moved = ok(first.state, move);
+    const replayed = replay(settings, moved.events);
+    expect(view(replayed, null, DEADLINE)).toMatchObject({
+      phase: "building",
+      roster_locks: lock,
+      roster_open: false,
+    });
+    expect(view(replayed, null, DEADLINE).teams[0]?.entry).toBeUndefined();
+    expect(view(replayed, "bob", DEADLINE).you?.entries?.[0]).toMatchObject({
+      pins: [PIN],
+      digest: first.receipt?.digest,
+    });
+    expect(view(replayed, null, LATER).teams[0]?.entry).toEqual(
+      view(first.state, null, DEADLINE).teams[0]?.entry,
+    );
+    expect(retryOf(replayed, { ...submission, at: LATER })).toEqual(
+      first.receipt,
+    );
+
+    // If the old cutoff was actually reached, extension cannot thaw it.
+    expect(code(first.state, { ...move, at: DEADLINE })).toBe("too_late");
+    expect(view(first.state, null, DEADLINE).teams[0]?.entry).toMatchObject({
+      pins: [PIN],
+      digest: first.receipt?.digest,
+    });
   });
 
   it("can't reopen a frozen or cancelled hackathon", () => {

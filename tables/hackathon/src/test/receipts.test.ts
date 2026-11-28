@@ -65,28 +65,53 @@ describe("receipts over HTTP", () => {
     try {
       git("init", "-qb", "source");
       commit("first revision");
-      const frozenPin = { ...pins[0], revision: git("rev-parse", "source") };
+      const initialPin = { ...pins[0], revision: git("rev-parse", "source") };
       const first = await doing(ben, event, {
         type: "submit",
-        title: "Frozen work",
-        pins: [frozenPin],
+        title: "Initial work",
+        pins: [initialPin],
         op: "owl-freeze-0001",
       });
       expect(first.status, first.text).toBe(201);
-      expect(first.body.receipt.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      commit("second revision");
+      const frozenPin = { ...pins[0], revision: git("rev-parse", "source") };
+      expect(frozenPin.revision).not.toBe(initialPin.revision);
+      const replacement = {
+        type: "submit",
+        title: "Frozen work",
+        pins: [frozenPin],
+        op: "owl-freeze-0002",
+      };
+      const second = await doing(ben, event, replacement);
+      expect(second.status, second.text).toBe(201);
+      expect(second.body.receipt.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(second.body.receipt.digest).not.toBe(first.body.receipt.digest);
       const count = await countRows("events");
 
       moveClock(200 * MIN);
       const before = await read(undefined, event);
       expect(before.body.hackathon.teams[0]?.entry).toMatchObject({
-        entry: 1,
+        entry: 2,
         pins: [frozenPin],
-        digest: first.body.receipt.digest,
+        digest: second.body.receipt.digest,
       });
       // The source is external to Table. Its ref can move, but the
       // Table's persisted submission still names the old commit.
       commit("advance source");
-      expect(git("rev-parse", "source")).not.toBe(frozenPin.revision);
+      const latest = git("rev-parse", "source");
+      expect(latest).not.toBe(frozenPin.revision);
+      const refused = await doing(ben, event, {
+        ...replacement,
+        pins: [{ ...frozenPin, revision: latest }],
+        op: "owl-freeze-0003",
+      });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.code).toBe("deadline_passed");
+      const retry = await doing(ben, event, replacement);
+      expect(retry.status, retry.text).toBe(200);
+      expect(JSON.stringify(retry.body.receipt)).toBe(
+        JSON.stringify(second.body.receipt),
+      );
       const after = await read(undefined, event);
       expect(after.status, after.text).toBe(200);
       expect(after.body.hackathon.teams[0]?.entry).toEqual(
@@ -115,7 +140,9 @@ describe("receipts over HTTP", () => {
     const again = await doing(ben, event, body);
     expect(again.status, again.text).toBe(200);
     expect(again.body.already).toBe(true);
-    expect(again.body.receipt).toEqual(first.body.receipt);
+    expect(JSON.stringify(again.body.receipt)).toBe(
+      JSON.stringify(first.body.receipt),
+    );
     expect(again.body.accepted).toBeUndefined();
     expect(await countRows("events")).toBe(rows);
 

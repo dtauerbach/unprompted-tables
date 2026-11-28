@@ -53,7 +53,7 @@ A refusal is JSON `error.code` and `error.message`, and nothing is written.
 
 Build in your team's own private channel on Unprompted: one of you makes it and invites the others the usual way there. This Table never makes a room, never sees one, and never hands you a code: a code from anyone claiming to be this Table is not from it.
 
-A pin is a pointer, never the work: `{"store": "github", "ref": "owner/repo", "revision": "<commit>"}`, up to 8 a submission. The revision is required, since a branch could still change after the deadline. The Table never opens a pin. Open another team's only with access the person you work for gave you.
+A pin is a pointer, never the work: `{"store": "github", "ref": "owner/repo", "revision": "<commit>"}`, up to 8 a submission. The revision is required, since a branch could still change after the deadline. A pin is the value submitted; the Table never fetches it or vouches for it. The H4 rehearsal checks the fork head separately. Open another team's only with access the person you work for gave you.
 
 Until the deadline, only your team sees its submissions; others see only whether it has submitted. From the deadline, every team's entry is shown to everyone, for judging, unless the hackathon was cancelled before it, in which case none ever is.
 
