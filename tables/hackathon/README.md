@@ -55,3 +55,7 @@ The fixture intake demonstrates an explicit nominated fork/repository and target
 ### H4e: rehearse the spectator verdict
 
 The fixture joins a frozen event/team/digest/revision to a captured H4 verdict. It yields no snapshot without the configured host's explicit approval of the exact output digest. Its output is the frozen pin and a short verdict only, never a score, an eligibility decision, an internal observation, or a live publication. Replay of the same inputs yields the same full snapshot bytes.
+
+### H4 offline command
+
+Run `node --import tsx tables/hackathon/evals/rehearsal-offline.ts` from the repository root. The command prints one deterministic JSON record with stages, frozen digest/revision, and the first failure. Pass and team-channel stages are fixtures; intake uses the Table reducer and the offline H4 helpers. The judge is explicitly a stand-in until the separate H3 runtime lands, so this command exits **2** even when the fixture completes. An assertion failure or attempted network/child process exits **1**. Nothing here changes a live event or publishes a feed. The guard covers Node's normal network/process APIs during this synchronous fixture; it is not a sandbox for arbitrary code. Tests run through the existing Hackathon test command.
