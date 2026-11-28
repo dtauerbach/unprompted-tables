@@ -441,7 +441,7 @@ describe("a sprint, played through", () => {
     });
     expect(again.status).toBe(200);
     expect(again.json.already).toBe(true);
-    expect(again.json.receipt).toEqual(bobReceipt);
+    expect(JSON.stringify(again.json.receipt)).toBe(JSON.stringify(bobReceipt));
     refused(
       await act(bob, SPRINT, {
         type: "submit",
@@ -532,6 +532,9 @@ describe("a sprint, played through", () => {
     });
   });
 
+  const owlV2Pins = PINS.map((pin) => ({ ...pin, revision: "b2c3d4e" }));
+  let owlV2Digest: string;
+
   it("locks rosters, and building goes on to the deadline", async () => {
     await until(locks);
     const v = await read(bob, SPRINT);
@@ -568,16 +571,25 @@ describe("a sprint, played through", () => {
     );
     expect(r.receipt.roster_locks).toBe(locks);
     // ada's newer entry is the one that counts.
-    accepted(
-      await act(ada, SPRINT, { type: "submit", title: "Owls v2", pins: PINS }),
-      "ada submits again",
-    );
+    owlV2Digest = accepted(
+      await act(ada, SPRINT, {
+        type: "submit",
+        title: "Owls v2",
+        pins: owlV2Pins,
+      }),
+      "ada submits again with a different revision",
+    ).receipt.digest;
+    expect(owlV2Digest).not.toBe(bobReceipt.digest);
   });
 
   it("freezes at the deadline and shows every entry in force to everyone", async () => {
     await until(deadline);
     refused(
-      await act(bob, SPRINT, { type: "submit", title: "Too late", pins: PINS }),
+      await act(bob, SPRINT, {
+        type: "submit",
+        title: "Too late",
+        pins: PINS.map((pin) => ({ ...pin, revision: "c3d4e5f" })),
+      }),
       409,
       "deadline_passed",
       "a late submission",
@@ -600,6 +612,8 @@ describe("a sprint, played through", () => {
       entry: 2,
       by: ada.handle,
       untrusted_title: "Owls v2",
+      pins: owlV2Pins,
+      digest: owlV2Digest,
     });
     expect(entry(larks)).toMatchObject({ entry: 1, by: cy.handle });
     expect(entry(solo)).toMatchObject({
@@ -698,6 +712,10 @@ describe("a long hackathon, moved and called off", () => {
     expect(v.phase).toBe("cancelled");
     expect(v.next).toEqual({ do: "nothing" });
     expect(v.teams[0]).not.toHaveProperty("entry");
+    const outsider = await send(`${TABLE}/v1/hackathons/${MARATHON}`);
+    expect(outsider.status).toBe(200);
+    expect(outsider.json.hackathon.teams[0]).not.toHaveProperty("entry");
+    expect(outsider.text).not.toContain(PINS[0]?.revision);
     refused(
       await act(ada, MARATHON, { type: "submit", title: "After", pins: PINS }),
       409,
