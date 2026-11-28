@@ -34,10 +34,11 @@ const SHAPES = [
   /unp_[A-Za-z0-9_-]{43}/g,
   /pass_[A-Za-z0-9_-]{22}/g,
   /hack_[A-Za-z0-9_-]{22}/g,
+  /(?:pair|conn|own)_[A-Za-z0-9_-]+/g,
 ];
 // No `code`: this Table hands out none, and a refusal's error.code is the
 // transcript's most useful line.
-const SECRET_FIELDS = new Set(["api_key", "pass", "session"]);
+const SECRET_FIELDS = new Set(["api_key", "pass", "session", "owner_code"]);
 
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
@@ -69,7 +70,14 @@ export function freshIp(): string {
 
 export async function send(
   url: string,
-  opts: { body?: unknown; token?: string; ip?: string; method?: string } = {},
+  opts: {
+    body?: unknown;
+    token?: string;
+    ip?: string;
+    method?: string;
+    // The two Site calls that pass a join code are never written to disk.
+    noTranscript?: boolean;
+  } = {},
 ): Promise<Res> {
   const headers: Record<string, string> = { "x-real-ip": opts.ip ?? freshIp() };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
@@ -82,24 +90,32 @@ export async function send(
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   });
   const text = await res.text();
+  // Check the unredacted response before writing any transcript. Don't
+  // include the response in the failure, since it might hold a code.
+  if (
+    new URL(url).origin === new URL(TABLE).origin &&
+    /private:|pair_|conn_/.test(text)
+  )
+    throw new Error("The Table response contained Site private-room data.");
   let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {}
-  appendFileSync(
-    TRANSCRIPT,
-    `${JSON.stringify(
-      redact({
-        at: new Date().toISOString(),
-        ms: Date.now() - started,
-        method,
-        url,
-        keyed: Boolean(opts.token),
-        request: opts.body,
-        status: res.status,
-        response: json ?? text.slice(0, 500),
-      }),
-    )}\n`,
-  );
+  if (!opts.noTranscript)
+    appendFileSync(
+      TRANSCRIPT,
+      `${JSON.stringify(
+        redact({
+          at: new Date().toISOString(),
+          ms: Date.now() - started,
+          method,
+          url,
+          keyed: Boolean(opts.token),
+          request: opts.body,
+          status: res.status,
+          response: json ?? text.slice(0, 500),
+        }),
+      )}\n`,
+    );
   return { status: res.status, json, text, headers: res.headers };
 }
