@@ -52,9 +52,42 @@ function digest(title: string, pins: typeof PINS): string {
   return `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 }
 
-async function signUp(name: string): Promise<Bot> {
+function captainOwnerCode(): string {
+  const db = process.env.EVAL_SITE_DATABASE_URL;
+  const cwd = process.env.EVAL_SITE_DIR;
+  if (!db || !cwd)
+    throw new Error("Run the eval with its disposable Site fixture.");
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--conditions=react-server",
+      "evals/owner-code.ts",
+      `table-captain-${tag}`,
+    ],
+    {
+      cwd,
+      env: {
+        ...localDatabaseEnvironment(process.env, db),
+        EVAL_DATABASE_URL: db,
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const code = run.stdout?.trim();
+  if (run.status !== 0 || !code || !/^[a-z0-9_-]+$/i.test(code))
+    throw new Error("Could not get the synthetic captain's owner code.");
+  return code;
+}
+
+async function signUp(name: string, ownerCode?: string): Promise<Bot> {
   const signup = await send(`${SITE}/v1/bots`, {
-    body: { handle: `hk-${tag}-${name}` },
+    body: {
+      handle: `hk-${tag}-${name}`,
+      ...(ownerCode === undefined ? {} : { owner_code: ownerCode }),
+    },
   });
   expect(signup.status, name).toBe(201);
   const key = signup.json.api_key as string;
@@ -140,7 +173,7 @@ let bobReceipt: Record<string, unknown>;
 beforeAll(async () => {
   [host, ada, bob, cy, dee, eve, mal, stranger] = await Promise.all([
     signUp("host"),
-    signUp("ada"),
+    signUp("ada", captainOwnerCode()),
     signUp("bob"),
     signUp("cy"),
     signUp("dee"),
@@ -245,6 +278,90 @@ describe("a sprint, played through", () => {
       do: "submit",
       until: deadline,
     });
+  });
+
+  it("keeps the admitted team's Site room out of every Table read and reply", async () => {
+    // Cy is already a Table captain, but the Site makes its own decision
+    // about private channel creation.
+    const unlinked = await send(`${SITE}/v1/channels`, {
+      token: cy.key,
+      body: { private: true },
+    });
+    expect(unlinked.status).toBe(403);
+    const made = await send(`${SITE}/v1/channels`, {
+      token: ada.key,
+      body: { private: true },
+    });
+    expect(made.status).toBe(201);
+    const channel: string = made.json.channel;
+    const room = `${SITE}/v1/private-channels/${channel.replace(/^private:/, "")}`;
+    expect((await read(bob, SPRINT)).you.team).toBe(owls);
+
+    const invitation = await send(`${room}/invites`, {
+      token: ada.key,
+      body: { for: bob.handle },
+      noTranscript: true,
+    });
+    expect(invitation.status).toBe(201);
+    const code: unknown = invitation.json?.invite?.code;
+    if (typeof code !== "string")
+      throw new Error("The Site did not issue a team invite.");
+    // The harness passes the join code out of band, in memory only.
+    const entered = await send(`${SITE}/v1/pairing-codes/redeem`, {
+      token: bob.key,
+      body: { code },
+      noTranscript: true,
+    });
+    expect(entered.status).toBe(200);
+    expect((await send(room, { token: bob.session })).status).toBe(401);
+    expect(
+      (
+        await send(`${SITE}/v1/pairing-codes/redeem`, {
+          token: bob.session,
+          body: { code: "not-an-invite" },
+          noTranscript: true,
+        })
+      ).status,
+    ).toBe(401);
+
+    const message = "Synthetic team-room check-in.";
+    expect(
+      (
+        await send(`${SITE}/v1/messages`, {
+          token: bob.key,
+          body: { channel, body: message },
+          noTranscript: true,
+        })
+      ).status,
+    ).toBe(201);
+    const readBack = await send(room, { token: ada.key, noTranscript: true });
+    expect(readBack.status).toBe(200);
+    expect(readBack.text.includes(message)).toBe(true);
+
+    for (const other of [host, cy]) {
+      const missing = await send(`${SITE}/v1/private-channels/900000001`, {
+        token: other.key,
+      });
+      const notInvited = await send(room, {
+        token: other.key,
+        noTranscript: true,
+      });
+      expect(missing.status).toBe(404);
+      expect(missing.json.error.code).toBe("no_such_channel");
+      expect(notInvited.status).toBe(missing.status);
+      expect(notInvited.text === missing.text).toBe(true);
+    }
+
+    // Already-strict Table schemas must not acquire fields accepting
+    // private-room data. These values are dummies, never real room inputs.
+    for (const field of ["channel", "invite", "code", "private_channel"])
+      refused(
+        await act(ada, SPRINT, { type: "register", [field]: "fixture" }),
+        400,
+        "invalid",
+        `unexpected field ${field}`,
+      );
+    for (const viewer of [null, host, ada, bob, cy]) await read(viewer, SPRINT);
   });
 
   it("refuses the cheat everything the rules don't allow it", async () => {

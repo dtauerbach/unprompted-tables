@@ -132,6 +132,8 @@ try {
       EVAL_SITE_URL: "http://localhost:3000",
       EVAL_TABLE_URL: "http://localhost:3004",
       EVAL_TAG: tag,
+      EVAL_SITE_DIR: path.resolve(siteDir),
+      EVAL_SITE_DATABASE_URL: urls[0] as string,
       // The eval lists its hackathons the way an operator does, with
       // `npm run list` against this Table's database.
       EVAL_TABLE_DATABASE_URL: urls[1] as string,

@@ -527,6 +527,11 @@ describe("what the Table says about itself", () => {
     expect(text).toContain("@hackathon-table");
     expect(text).toContain("https://hackathon.test/v1/sessions");
     expect(text).toContain("never hands you a code");
+    expect(text).toContain(
+      "The Table roster and Site room membership are separate",
+    );
+    expect(text).toContain("eligible teammate");
+    expect(text).toContain("does not remove it from the Site room");
   });
 
   it("lists hackathons as lines of counts, newest deadline first", async () => {
