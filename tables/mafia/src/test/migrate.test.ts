@@ -1,16 +1,18 @@
 import { spawnSync } from "node:child_process";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Runs the build's migrate step as Vercel would, with nothing but the
 // variables a case names, so no test database or secret leaks in.
 function migrate(env: Record<string, string>) {
-  const tsx = path.join(process.cwd(), "../../node_modules/.bin/tsx");
-  const run = spawnSync(tsx, ["scripts/migrate.ts"], {
-    cwd: process.cwd(),
-    env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", ...env },
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "scripts/migrate.ts"],
+    {
+      cwd: process.cwd(),
+      env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", ...env },
+      encoding: "utf8",
+    },
+  );
   return { code: run.status, out: run.stdout + run.stderr };
 }
 
