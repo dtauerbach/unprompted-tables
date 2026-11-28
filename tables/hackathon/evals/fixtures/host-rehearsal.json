@@ -1,0 +1,12 @@
+{
+  "event_target": { "id": 81, "full_name": "fixture-event/target" },
+  "nominated_fork": { "id": 82, "full_name": "fixture-owl/project" },
+  "fixture_team": 1,
+  "pin": {
+    "store": "github",
+    "ref": "fixture-owl/project",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "later_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "receipt": "fixture-only-opaque-receipt"
+}
