@@ -55,3 +55,7 @@ The fixture intake demonstrates an explicit nominated fork/repository and target
 ### H4e: rehearse the spectator verdict
 
 The fixture joins a frozen event/team/digest/revision to a captured H4 verdict. It yields no snapshot without the configured host's explicit approval of the exact output digest. Its output is the frozen pin and a short verdict only, never a score, an eligibility decision, an internal observation, or a live publication. Replay of the same inputs yields the same full snapshot bytes.
+
+### H3e: rehearse a scoreless results projection
+
+Keep the separately host-approved H4e verdict beside a judging state of pending, approved or excluded. The states refer to the results snapshot, not to the H4 verdict. Exclusions use a fixed public reason code. The fixture only projects a non-pending state when the host approved the exact whole public snapshot; a missing or stale approval is pending. It never outputs score, rank, winner, judge drafts or unverified stand-in data. This is byte-stable fixture output, not a live feed.
