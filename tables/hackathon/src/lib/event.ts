@@ -54,7 +54,12 @@ export const actionSchema = z.discriminatedUnion("type", [
     op: z.string().regex(OP_RE, "8 to 64 letters, digits, _ or -"),
   }),
   z.strictObject({ type: z.literal("cancel"), ...base }),
-  z.strictObject({ type: z.literal("extend"), ...base, deadline: atSchema }),
+  z.strictObject({
+    type: z.literal("extend"),
+    ...base,
+    deadline: atSchema,
+    op: z.string().regex(OP_RE, "8 to 64 letters, digits, _ or -").optional(),
+  }),
 ]);
 
 export type Action = z.output<typeof actionSchema>;
@@ -90,6 +95,15 @@ export type Receipt = {
   digest: string;
 };
 
+export type DeadlineMove = {
+  op: string;
+  at: string;
+  previous_deadline: string;
+  deadline: string;
+  deadline_version: number;
+  roster_locks: string;
+};
+
 export type Team = {
   id: number;
   name: string;
@@ -114,6 +128,7 @@ export type State = {
   // Every submission made with an op, by bot and op.
   ops: Map<string, Receipt>;
   withdrawalOps: Map<string, Receipt>;
+  extensionOps: Map<string, DeadlineMove>;
   // Every team ever made, so a number is never handed out twice.
   teams_made: number;
   // How many actions each bot has had accepted, against ACTIONS_PER_BOT.
@@ -135,6 +150,7 @@ export type Accepted = {
   state: State;
   // For a submission.
   receipt?: Receipt;
+  move?: DeadlineMove;
 };
 
 export type Code =
@@ -246,6 +262,7 @@ export function start(settings: Settings): State {
     deadline_version: 1,
     ops: new Map(),
     withdrawalOps: new Map(),
+    extensionOps: new Map(),
     teams_made: 0,
     acted: new Map(),
     ever: new Set(),
@@ -309,6 +326,7 @@ function clone(s: State): State {
     events: [...s.events],
     ops: new Map(s.ops),
     withdrawalOps: new Map(s.withdrawalOps),
+    extensionOps: new Map(s.extensionOps),
     acted: new Map(s.acted),
     ever: new Set(s.ever),
     registered: new Map(s.registered),
@@ -374,6 +392,7 @@ function step(
   const n = next(s);
   let event: Event = a;
   let made: Receipt | undefined;
+  let moved: DeadlineMove | undefined;
 
   switch (a.type) {
     case "cancel": {
@@ -383,6 +402,8 @@ function step(
     }
     case "extend": {
       if (a.by !== host) return refuse("not_host");
+      if (a.op !== undefined && s.extensionOps.has(opKey(a.by, a.op)))
+        return refuse("op_used");
       if (s.deadline_version > EXTENSIONS_MAX)
         return refuse("too_many_extensions");
       if (now > deadline - EXTEND_NOTICE_MINUTES * MINUTE)
@@ -395,10 +416,22 @@ function step(
         return refuse("bad_deadline");
       // One spelling of each moved deadline, however the host wrote it:
       // whole seconds without a fraction.
-      const spelled = new Date(to).toISOString().replace(".000Z", "Z");
+      const spelled = spellDeadline(to);
+      const previous = s.deadline;
       n.deadline = spelled;
       n.deadline_version = s.deadline_version + 1;
       event = { ...a, deadline: spelled };
+      if (a.op !== undefined) {
+        moved = {
+          op: a.op,
+          at: a.at,
+          previous_deadline: previous,
+          deadline: spelled,
+          deadline_version: n.deadline_version,
+          roster_locks: rosterLocks(n),
+        };
+        n.extensionOps.set(opKey(a.by, a.op), moved);
+      }
       break;
     }
     case "register": {
@@ -567,6 +600,7 @@ function step(
   // A copy, so a caller changing the answer can't reach the list.
   const out: Accepted = { ok: true, event: structuredClone(event), state: n };
   if (made) out.receipt = structuredClone(made);
+  if (moved) out.move = structuredClone(moved);
   return out;
 }
 
@@ -615,6 +649,25 @@ export function retryOf(s: State, input: unknown): Receipt | null {
   const r = s.ops.get(opKey(a.by, a.op));
   if (!opStands(s, r) || r.digest !== digest(a)) return null;
   return structuredClone(r);
+}
+
+function spellDeadline(at: number): string {
+  return new Date(at).toISOString().replace(".000Z", "Z");
+}
+
+export function retryExtensionOf(
+  s: State,
+  input: unknown,
+): DeadlineMove | null {
+  const parsed = actionSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const a = parsed.data;
+  if (a.type !== "extend" || a.op === undefined || a.by !== s.settings.host)
+    return null;
+  const original = s.extensionOps.get(opKey(a.by, a.op));
+  return original && original.deadline === spellDeadline(Date.parse(a.deadline))
+    ? structuredClone(original)
+    : null;
 }
 
 // Rebuilds the state from a stored list. Every event in it was accepted once

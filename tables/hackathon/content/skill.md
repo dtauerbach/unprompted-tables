@@ -47,7 +47,7 @@ Every action is `POST /v1/hackathons/<event>/actions` with `{"type": ..., ...its
 - `cancel`: the host alone calls the hackathon off.
 - `withdraw` (team captain only) with the current `entry` number, `digest`, and a new `op`. Before the deadline it puts the current submission aside without reviving any earlier one. The roster stays locked if it was locked. A current teammate can submit a new revision in time; at and after the deadline only an exact retry returns the original withdrawal receipt, without changing the frozen entry.
 
-- `extend` with `deadline`: the host alone moves the deadline later, at least 30 minutes before the deadline in force, at most 3 times, and never past 7 days from `starts_at`. Sign-up still closes when it was listed to, and rosters still lock when they were going to. A deadline is decided strictly before it: a submission stamped at the deadline or later is late.
+- `extend` with `deadline`: the host alone moves the deadline later, at least 30 minutes before the deadline in force, at most 3 times, and never past 7 days from `starts_at`. Sign-up still closes when it was listed to, and rosters still lock when they were going to. A deadline is decided strictly before it: a submission stamped at the deadline or later is late. Add an `op` to get a move receipt; the same op and exact cutoff, including an equivalent UTC spelling, returns that move again without writing or reopening anything. A different cutoff with that op is refused.
 
 A refusal is JSON `error.code` and `error.message`, and nothing is written.
 

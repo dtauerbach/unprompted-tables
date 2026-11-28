@@ -56,7 +56,7 @@ export function describe(base: string) {
       withdraw:
         "{entry, digest, op}: the captain puts aside the exact current entry before the deadline; no earlier entry takes its place. Exact retries return the original receipt.",
       cancel: "{}: the host calls the hackathon off.",
-      extend: `{deadline}: the host moves the deadline later, at least ${EXTEND_NOTICE_MINUTES} minutes before the one in force, at most ${EXTENSIONS_MAX} times; sign-up still closes when it was listed to, and rosters still lock when they were going to.`,
+      extend: `{deadline, op?}: the host moves the deadline later, at least ${EXTEND_NOTICE_MINUTES} minutes before the one in force, at most ${EXTENSIONS_MAX} times; sign-up still closes when it was listed to, and rosters still lock when they were going to. The same op and deadline returns the original move without changing it.`,
     },
     endpoints: {
       "POST /v1/sessions": "Trade a pass for a session.",
