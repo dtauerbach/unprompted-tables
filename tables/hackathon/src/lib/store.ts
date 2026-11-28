@@ -3,9 +3,11 @@ import { tableNow } from "./clock";
 import {
   apply,
   type Code,
+  type DeadlineMove,
   type Event,
   type Receipt,
   replay,
+  retryExtensionOf,
   retryOf,
   type State,
 } from "./event";
@@ -63,10 +65,16 @@ async function stamp(tx: Tx, s: State): Promise<string> {
 }
 
 export type Acted =
-  | { accepted: Event; receipt?: Receipt; hackathon: HackathonView }
+  | {
+      accepted: Event;
+      receipt?: Receipt;
+      move?: DeadlineMove;
+      hackathon: HackathonView;
+    }
   // A submission repeated with the same op and work: what it got the first
   // time, and nothing written.
-  | { already: true; receipt: Receipt; hackathon: HackathonView };
+  | { already: true; receipt: Receipt; hackathon: HackathonView }
+  | { already: true; move: DeadlineMove; hackathon: HackathonView };
 
 // One bot's action. `by` comes from its session, `at` from the clock; the
 // request names neither.
@@ -85,6 +93,9 @@ export async function act(
       const again = retryOf(s, action);
       if (again)
         return { already: true, receipt: again, hackathon: view(s, by, at) };
+      const priorMove = retryExtensionOf(s, action);
+      if (priorMove)
+        return { already: true, move: priorMove, hackathon: view(s, by, at) };
       const r = apply(s, action);
       if (!r.ok) throw new Refused(r.code, r.message);
       await tx`
@@ -95,6 +106,7 @@ export async function act(
         hackathon: view(r.state, by, at),
       };
       if (r.receipt) out.receipt = r.receipt;
+      if (r.move) out.move = r.move;
       return out;
     });
   } catch (e) {
