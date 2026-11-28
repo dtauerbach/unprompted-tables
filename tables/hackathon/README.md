@@ -47,3 +47,7 @@ The environment, as at the other Tables: `DATABASE_URL` (its own database), `UNP
 ### H4a: compare a frozen pin with a captured PR head
 
 Run `node --import tsx tables/hackathon/evals/fork-head-dry-run.ts` from the repository root for a synthetic stale-head example. It only prints its result, makes no network calls, and does not edit the Table or fetch the work. The nominated fork carries its full name recorded with the frozen pin and its numeric repository id when known; the event supplies the target repo. The captured PR supplies the current fork and base names/ids, full 40-hex head SHA, and open/closed/merged state. Matching ids handle rename; otherwise full names must match. Exact full SHAs after lowercasing match, a different head is stale (even after a force-push backward), wrong fork or base is a mismatch, and incomplete evidence stays unverified. A result never changes what the Table froze.
+
+### H4d: rehearse intake offline
+
+The fixture intake demonstrates an explicit nominated fork/repository and target, a full PR head converted to a submitted pin, then a separate review of the frozen digest and a later captured observation. A changed head before freeze can be represented as a different candidate pin. After freeze the result is stale and the saved pin remains untouched. The fixtures reject auth/header fields or secret-shaped text; no fixture is connected to live intake, GitHub, publication, or the Table.
