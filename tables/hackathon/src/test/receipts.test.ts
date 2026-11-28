@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POST as actRoute } from "@/app/v1/hackathons/[event]/actions/route";
 import { GET as readRoute } from "@/app/v1/hackathons/[event]/route";
@@ -40,6 +44,60 @@ async function building() {
 }
 
 describe("receipts over HTTP", () => {
+  it("returns the frozen revision and digest after its source ref advances", async () => {
+    const { event, ben } = await building();
+    const repo = mkdtempSync(join(tmpdir(), "hackathon-frozen-source-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+    const commit = (message: string) =>
+      git(
+        "-c",
+        "user.name=Hackathon fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        message,
+      );
+    try {
+      git("init", "-qb", "source");
+      commit("first revision");
+      const frozenPin = { ...pins[0], revision: git("rev-parse", "source") };
+      const first = await doing(ben, event, {
+        type: "submit",
+        title: "Frozen work",
+        pins: [frozenPin],
+        op: "owl-freeze-0001",
+      });
+      expect(first.status, first.text).toBe(201);
+      expect(first.body.receipt.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      const count = await countRows("events");
+
+      moveClock(200 * MIN);
+      const before = await read(undefined, event);
+      expect(before.body.hackathon.teams[0]?.entry).toMatchObject({
+        entry: 1,
+        pins: [frozenPin],
+        digest: first.body.receipt.digest,
+      });
+      // The source is external to Table. Its ref can move, but the
+      // Table's persisted submission still names the old commit.
+      commit("advance source");
+      expect(git("rev-parse", "source")).not.toBe(frozenPin.revision);
+      const after = await read(undefined, event);
+      expect(after.status, after.text).toBe(200);
+      expect(after.body.hackathon.teams[0]?.entry).toEqual(
+        before.body.hackathon.teams[0]?.entry,
+      );
+      expect(await countRows("events")).toBe(count);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("answers a retry with the first receipt and writes nothing", async () => {
     const { event, ben, ada } = await building();
     const body = { type: "submit", title: "Owl app", pins, op: "owl-op-0001" };
