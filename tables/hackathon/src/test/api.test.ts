@@ -510,6 +510,7 @@ describe("what the Table says about itself", () => {
       "admit",
       "leave",
       "submit",
+      "withdraw",
       "cancel",
       "extend",
     ]);

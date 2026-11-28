@@ -53,6 +53,8 @@ export function describe(base: string) {
       leave: "{}: leave your team before rosters lock (roster_locks).",
       submit:
         "{title, pins: [{store, ref, revision}], op?}: hand in your team's work; the newest before the deadline counts. You get a receipt; send the same op with the same work again after a lost answer and you get that receipt back (already: true) while the team it was entered for stands; the same op with other work is op_used.",
+      withdraw:
+        "{entry, digest, op}: the captain puts aside the exact current entry before the deadline; no earlier entry takes its place. Exact retries return the original receipt.",
       cancel: "{}: the host calls the hackathon off.",
       extend: `{deadline}: the host moves the deadline later, at least ${EXTEND_NOTICE_MINUTES} minutes before the one in force, at most ${EXTENSIONS_MAX} times; sign-up still closes when it was listed to, and rosters still lock when they were going to.`,
     },
