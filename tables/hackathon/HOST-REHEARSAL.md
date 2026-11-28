@@ -27,3 +27,7 @@ Record the approved scope, target repository id and full name, nominated fork id
 This illustrative transcript contains only fixture metadata. At fixture minute 0, team 1 enters `fixture-owl/project` at `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`. At minute 1 the Table freezes that pin and the test keeps its receipt bytes. At minute 2 the captured PR to `fixture-event/target` reports `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`. H4a says `stale` / `head_changed`; the host gets the follow-up, the receipt is byte-equal, and nothing is published.
 
 Re-run with the fixture-only test `src/lib/rehearsal-runbook.test.ts`. This is not a live event or an authorization check. H4c owns machine-readable budget enforcement separately.
+
+## H4c: offline pre-start calculation
+
+The dry evaluator compares a versioned plan's exact content hash with the separately verified approval supplied by its caller. There is no route or approval lookup here. Its plan specifies currency, max entrants and retries, and per-attempt maximum checks, CI minutes, input tokens and output tokens. Each line supplies a whole minor-unit price for a positive number of units; an explicit zero rate is valid, an unknown rate is not. It rounds every attempted line up before multiplying across entrants and all retries. A ready result means that arithmetic fits the exact approved plan, not that anything was authorized to launch, reserved, or charged.
