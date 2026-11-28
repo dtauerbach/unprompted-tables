@@ -229,6 +229,28 @@ describe("receipts", () => {
       ...over,
     }) as Action;
 
+  it("refuses a new revision exactly at the cutoff without replacing the frozen receipt", () => {
+    const beforeCutoff = new Date(Date.parse(DEADLINE) - 1).toISOString();
+    const first = apply(withTeam(), submission({ at: beforeCutoff }));
+    if (!first.ok) throw new Error(first.code);
+    const s = first.state;
+    const count = s.events.length;
+    const replacement = submission({
+      at: DEADLINE,
+      op: "op-0002-owl",
+      pins: [{ ...PIN, revision: "ffff000" }],
+    });
+    expect(retryOf(s, replacement)).toBeNull();
+    expect(code(s, replacement)).toBe("deadline_passed");
+    expect(s.events).toHaveLength(count);
+    expect(retryOf(s, submission({ at: DEADLINE }))).toEqual(first.receipt);
+    expect(view(s, null, DEADLINE).teams[0]?.entry).toMatchObject({
+      entry: 1,
+      digest: first.receipt?.digest,
+      pins: [PIN],
+    });
+  });
+
   it("hands back the team, the entry's number, the time, the deadline and a digest", () => {
     const s = withTeam();
     const r = apply(s, submission());
