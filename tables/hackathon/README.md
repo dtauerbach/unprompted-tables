@@ -51,3 +51,7 @@ Run `node --import tsx tables/hackathon/evals/fork-head-dry-run.ts` from the rep
 ### H4d: rehearse intake offline
 
 The fixture intake demonstrates an explicit nominated fork/repository and target, a full PR head converted to a submitted pin, then a separate review of the frozen digest and a later captured observation. A changed head before freeze can be represented as a different candidate pin. After freeze the result is stale and the saved pin remains untouched. The fixtures reject auth/header fields or secret-shaped text; no fixture is connected to live intake, GitHub, publication, or the Table.
+
+### H4e: rehearse the spectator verdict
+
+The fixture joins a frozen event/team/digest/revision to a captured H4 verdict. It yields no snapshot without the configured host's explicit approval of the exact output digest. Its output is the frozen pin and a short verdict only, never a score, an eligibility decision, an internal observation, or a live publication. Replay of the same inputs yields the same full snapshot bytes.
