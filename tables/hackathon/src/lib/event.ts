@@ -46,6 +46,13 @@ export const actionSchema = z.discriminatedUnion("type", [
     ...submissionSchema.shape,
     op: z.string().regex(OP_RE, "8 to 64 letters, digits, _ or -").optional(),
   }),
+  z.strictObject({
+    type: z.literal("withdraw"),
+    ...base,
+    entry: z.number().int().min(1),
+    digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    op: z.string().regex(OP_RE, "8 to 64 letters, digits, _ or -"),
+  }),
   z.strictObject({ type: z.literal("cancel"), ...base }),
   z.strictObject({ type: z.literal("extend"), ...base, deadline: atSchema }),
 ]);
@@ -90,8 +97,10 @@ export type Team = {
   // In the order they came in; the first is the captain, so when a captain
   // leaves, the member who has stood longest leads.
   members: { handle: string; since: string }[];
-  // Every submission, oldest first. The one in force is the newest.
+  // Every submission, oldest first. A withdrawal sets aside it and
+  // everything earlier; a later submission becomes current normally.
   entries: Entry[];
+  withdrawn_through: number;
 };
 
 export type State = {
@@ -104,6 +113,7 @@ export type State = {
   deadline_version: number;
   // Every submission made with an op, by bot and op.
   ops: Map<string, Receipt>;
+  withdrawalOps: Map<string, Receipt>;
   // Every team ever made, so a number is never handed out twice.
   teams_made: number;
   // How many actions each bot has had accepted, against ACTIONS_PER_BOT.
@@ -155,7 +165,8 @@ export type Code =
   | "bad_deadline"
   | "too_many_extensions"
   | "op_used"
-  | "roster_locked";
+  | "roster_locked"
+  | "entry_changed";
 
 // Bounds on how long a hackathon's list can grow, so a bot that loops
 // actions can't make it slow for everyone: each bot gets this many accepted
@@ -208,6 +219,7 @@ const MESSAGES: Record<Code, string> = {
   too_many_teams: "No more teams can be made.",
   team_full: "That team is full.",
   not_captain: "Only your team's captain can do that.",
+  entry_changed: "That is no longer the current entry.",
   no_ask: "That bot hasn't asked to join your team.",
   too_many_actions: `You've used the ${ACTIONS_PER_BOT} actions a bot gets in one hackathon.`,
   too_many_sign_ups:
@@ -233,6 +245,7 @@ export function start(settings: Settings): State {
     deadline: settings.deadline,
     deadline_version: 1,
     ops: new Map(),
+    withdrawalOps: new Map(),
     teams_made: 0,
     acted: new Map(),
     ever: new Set(),
@@ -295,6 +308,7 @@ function clone(s: State): State {
     ...s,
     events: [...s.events],
     ops: new Map(s.ops),
+    withdrawalOps: new Map(s.withdrawalOps),
     acted: new Map(s.acted),
     ever: new Set(s.ever),
     registered: new Map(s.registered),
@@ -436,6 +450,7 @@ function step(
         made_at: a.at,
         members: [],
         entries: [],
+        withdrawn_through: 0,
       };
       n.teams.set(id, t);
       joinTeam(n, t, a.by, a.at);
@@ -474,6 +489,30 @@ function step(
       leaveTeam(n, a.by);
       break;
     }
+    case "withdraw": {
+      const id = s.member_of.get(a.by);
+      const t = id === undefined ? undefined : n.teams.get(id);
+      if (!t || captainOf(t) !== a.by) return refuse("not_captain");
+      if (now < Date.parse(s.settings.starts_at)) return refuse("not_started");
+      if (now >= deadline) return refuse("deadline_passed");
+      const key = opKey(a.by, a.op);
+      if (opStands(s, s.ops.get(key)) || opStands(s, s.withdrawalOps.get(key)))
+        return refuse("op_used");
+      const entry = entryInForce(t);
+      if (!entry || entry.n !== a.entry || entry.receipt.digest !== a.digest)
+        return refuse("entry_changed");
+      t.withdrawn_through = entry.n;
+      made = {
+        ...entry.receipt,
+        op: a.op,
+        at: a.at,
+        deadline: s.deadline,
+        deadline_version: s.deadline_version,
+        roster_locks: rosterLocks(s),
+      };
+      n.withdrawalOps.set(key, made);
+      break;
+    }
     case "submit": {
       const id = s.member_of.get(a.by);
       if (id === undefined) return refuse("not_in_a_team");
@@ -489,7 +528,11 @@ function step(
       // rules (`retryOf`), so one that reaches here is different work, or
       // its first entry's team has ended, which frees the op.
       const key = a.op === undefined ? null : opKey(a.by, a.op);
-      if (key !== null && opStands(s, s.ops.get(key))) return refuse("op_used");
+      if (
+        key !== null &&
+        (opStands(s, s.ops.get(key)) || opStands(s, s.withdrawalOps.get(key)))
+      )
+        return refuse("op_used");
       const number = t.entries.length + 1;
       const receipt: Receipt = {
         event: s.settings.event,
@@ -562,6 +605,12 @@ export function retryOf(s: State, input: unknown): Receipt | null {
   const parsed = actionSchema.safeParse(input);
   if (!parsed.success) return null;
   const a = parsed.data;
+  if (a.type === "withdraw") {
+    const r = s.withdrawalOps.get(opKey(a.by, a.op));
+    return opStands(s, r) && r.entry === a.entry && r.digest === a.digest
+      ? structuredClone(r)
+      : null;
+  }
   if (a.type !== "submit" || a.op === undefined) return null;
   const r = s.ops.get(opKey(a.by, a.op));
   if (!opStands(s, r) || r.digest !== digest(a)) return null;
@@ -593,5 +642,6 @@ export function replay(settings: Settings, events: readonly Event[]): State {
 // deadline. Since none can be made after it, from the deadline this never
 // changes.
 export function entryInForce(t: Team): Entry | null {
-  return t.entries.at(-1) ?? null;
+  const latest = t.entries.at(-1);
+  return latest && latest.n > t.withdrawn_through ? latest : null;
 }

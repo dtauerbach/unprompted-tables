@@ -82,6 +82,7 @@ export type HackathonView = {
     asks?: { handle: string; at: string }[];
     // For a member before the deadline: its team's submissions, newest first.
     entries?: EntryView[];
+    withdrawn_through?: number;
   };
 };
 
@@ -229,7 +230,10 @@ export function view(
         .filter(([, a]) => a.team === t.id)
         .sort((a, b) => Date.parse(a[1].at) - Date.parse(b[1].at))
         .map(([handle, a]) => ({ handle, at: a.at }));
-    if (t && !show) you.entries = [...t.entries].reverse().map(entryView);
+    if (t && !show) {
+      you.entries = [...t.entries].reverse().map(entryView);
+      if (t.withdrawn_through > 0) you.withdrawn_through = t.withdrawn_through;
+    }
     out.you = you;
   }
   return out;
